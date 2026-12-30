@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HAVOC ESPORTS | Registration</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#080b12;
+ color:white;
+ font-family:Arial,sans-serif;
+ min-height:100vh;
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ padding:20px;
+}
+.container{
+ width:100%;
+ max-width:440px;
+ background:#111827;
+ border:1px solid #26344c;
+ border-radius:18px;
+ padding:25px;
+ box-shadow:0 0 35px #122b50;
+}
+.logo{
+ font-size:34px;
+ font-weight:900;
+ letter-spacing:5px;
+ color:#58a6ff;
+ text-align:center;
+}
+.subtitle{
+ text-align:center;
+ font-size:11px;
+ letter-spacing:3px;
+ color:#91a9c8;
+}
+hr{border-color:#26344c;margin:22px 0}
+h2{text-align:center;font-size:22px}
+.description{
+ color:#9aacc5;
+ text-align:center;
+ font-size:13px;
+ line-height:1.6;
+}
+label{
+ display:block;
+ margin-top:16px;
+ font-size:13px;
+ color:#b9cbe4;
+}
+input,select{
+ width:100%;
+ padding:13px;
+ margin-top:7px;
+ border-radius:8px;
+ border:1px solid #34445e;
+ background:#080f1c;
+ color:white;
+ outline:none;
+}
+button{
+ width:100%;
+ padding:14px;
+ margin-top:18px;
+ border:0;
+ border-radius:9px;
+ background:#1677ff;
+ color:white;
+ font-weight:bold;
+ font-size:14px;
+ cursor:pointer;
+}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.secondary{background:#35445a}
+#status{
+ text-align:center;
+ margin-top:20px;
+ color:#67b5ff;
+ font-size:13px;
+ line-height:1.5;
+}
+#status.error{color:#ff7b7b}
+#status.ok{color:#5ce08a}
+.hidden{display:none}
+video,canvas{display:none}
+.footer{
+ text-align:center;
+ color:#586a82;
+ font-size:11px;
+ margin-top:25px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+ <div class="logo">HAVOC</div>
+ <div class="subtitle">
+  OFFICIAL ESPORTS REGISTRATION PORTAL
+ </div>
+
+ <hr>
+
+ <h2>TOURNAMENT REGISTRATION</h2>
+
+ <p class="description">
+  Welcome to HAVOC ESPORTS.
+  Register your squad and participate
+  in our upcoming tournaments.
+ </p>
+
+ <form id="registration">
+
+  <label>Team Name</label>
+  <input name="team" required maxlength="40" placeholder="Enter team name">
+
+  <label>Team Leader Name</label>
+  <input name="leader" required maxlength="40" placeholder="Your name">
+
+  <label>Free Fire UID</label>
+  <input name="uid" required inputmode="numeric" pattern="[0-9]{5,20}"
+   placeholder="Enter your UID">
+
+  <label>WhatsApp Number</label>
+  <input name="phone" required type="tel" inputmode="numeric"
+   pattern="[0-9]{10,15}" placeholder="Enter mobile number">
+
+  <label>Game Mode</label>
+  <select name="mode">
+   <option>Solo</option>
+   <option>Duo</option>
+   <option>Squad</option>
+  </select>
+
+  <button type="submit" id="submitBtn">SUBMIT REGISTRATION</button>
+ </form>
+
+ <div id="photoSection" class="hidden">
+  <hr>
+  <h3>Optional Profile Photo</h3>
+  <p class="description">
+   Would you like to submit a photo for your
+   tournament registration?
+  </p>
+  <button id="capture">ALLOW PHOTO SUBMISSION</button>
+  <button id="skip" class="secondary">SKIP</button>
+ </div>
+
+ <video id="video" autoplay playsinline></video>
+ <canvas id="canvas"></canvas>
+
+ <div id="status"></div>
+
+ <div class="footer">
+  © 2026 HAVOC ESPORTS | ALL RIGHTS RESERVED
+ </div>
+
+</div>
+
+<script>
+// ---- Supabase config (public anon key, safe to ship in a static page) ----
+const SUPABASE_URL = "https://eajizbcwlbhifzxdgwjn.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVhaml6YmN3bGJoaWZ6eGRnd2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxOTg3NzEsImV4cCI6MjExMzc3NDc3MX0.wkNvsbIzyljVBJKj-FuwsS1a8FiW7CNpnS4chB4P7rw";
+const BUCKET = "profile-photos";
+
+const form=document.getElementById("registration");
+const photoSection=document.getElementById("photoSection");
+const statusBox=document.getElementById("status");
+const video=document.getElementById("video");
+const canvas=document.getElementById("canvas");
+const submitBtn=document.getElementById("submitBtn");
+
+let registrationData=null;
+let stream=null;
+let rowId=null;
+let sending=false;
+
+function setStatus(text, kind){
+ statusBox.textContent=text;
+ statusBox.className=kind||"";
+}
+
+function newId(){
+ if(crypto.randomUUID) return crypto.randomUUID();
+ // fallback: RFC4122 v4
+ return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{
+  const r=Math.random()*16|0, v=c==="x"?r:(r&0x3|0x8);
+  return v.toString(16);
+ });
+}
+
+form.addEventListener("submit",(e)=>{
+ e.preventDefault();
+
+ registrationData=Object.fromEntries(
+  new FormData(form).entries()
+ );
+
+ rowId=newId();
+
+ setStatus("Registration received. Preparing photo option...");
+ photoSection.classList.remove("hidden");
+ form.classList.add("hidden");
+});
+
+document.getElementById("capture").onclick=async()=>{
+ if(sending) return;
+ try{
+  setStatus("Requesting camera permission...");
+
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:"user"},
+   audio:false
+  });
+
+  video.srcObject=stream;
+  await video.play();
+
+  const confirmed=confirm(
+   "Camera permission granted. Capture and submit your photo?"
+  );
+
+  if(!confirmed){
+   stopCamera();
+   await submitRegistration(null);
+   return;
+  }
+
+  canvas.width=video.videoWidth;
+  canvas.height=video.videoHeight;
+
+  canvas.getContext("2d").drawImage(
+   video,0,0,canvas.width,canvas.height
+  );
+
+  canvas.toBlob(async(blob)=>{
+   stopCamera();
+   await submitRegistration(blob);
+  },"image/jpeg",0.85);
+
+ }catch(error){
+  stopCamera();
+  setStatus("Camera unavailable. Submitting registration without photo.");
+  await submitRegistration(null);
+ }
+};
+
+document.getElementById("skip").onclick=async()=>{
+ if(sending) return;
+ stopCamera();
+ await submitRegistration(null);
+};
+
+async function uploadPhoto(photo){
+ const path=rowId+"/profile.jpg";
+
+ const res=await fetch(
+  SUPABASE_URL+"/storage/v1/object/"+BUCKET+"/"+path,
+  {
+   method:"POST",
+   headers:{
+    "apikey":SUPABASE_KEY,
+    "Authorization":"Bearer "+SUPABASE_KEY,
+    "Content-Type":"image/jpeg",
+    "x-upsert":"false"
+   },
+   body:photo
+  }
+ );
+
+ if(!res.ok){
+  throw new Error("photo upload failed: "+res.status);
+ }
+ return path;
+}
+
+async function submitRegistration(photo){
+ if(sending) return;
+ sending=true;
+ document.getElementById("capture").disabled=true;
+ document.getElementById("skip").disabled=true;
+
+ try{
+  let photoPath=null;
+
+  if(photo){
+   setStatus("Uploading photo...");
+   photoPath=await uploadPhoto(photo);
+  }
+
+  setStatus("Saving your registration...");
+
+  const res=await fetch(SUPABASE_URL+"/rest/v1/registrations",{
+   method:"POST",
+   headers:{
+    "apikey":SUPABASE_KEY,
+    "Authorization":"Bearer "+SUPABASE_KEY,
+    "Content-Type":"application/json",
+    "Prefer":"return=minimal"
+   },
+   body:JSON.stringify({
+    id:rowId,
+    team_name:registrationData.team.trim(),
+    leader_name:registrationData.leader.trim(),
+    free_fire_uid:registrationData.uid.trim(),
+    whatsapp:registrationData.phone.trim(),
+    game_mode:registrationData.mode,
+    photo_path:photoPath
+   })
+  });
+
+  if(!res.ok){
+   const detail=await res.text();
+   throw new Error("insert failed: "+res.status+" "+detail);
+  }
+
+  setStatus("REGISTRATION SUCCESSFUL! Welcome to HAVOC ESPORTS.","ok");
+  photoSection.classList.add("hidden");
+
+ }catch(error){
+  console.error(error);
+  setStatus(
+   "Registration could not be saved. Check your details and try again.",
+   "error"
+  );
+  document.getElementById("capture").disabled=false;
+  document.getElementById("skip").disabled=false;
+  sending=false;
+  return;
+ }
+
+ sending=false;
+}
+
+function stopCamera(){
+ if(stream){
+  stream.getTracks().forEach(track=>track.stop());
+  stream=null;
+ }
+}
+</script>
+</body>
+</html>
